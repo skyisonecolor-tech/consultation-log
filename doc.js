@@ -119,7 +119,7 @@ const DOC = (() => {
 
       const cur = (settings.curriculum || []).filter(c => c.use !== false && c.group === group);
       const gradeCell = gr => {
-        const list = cur.filter(c => +c.g === gr);
+        const list = Array.isArray(d.subList) ? d.subList.filter(c => +c.g === gr) : cur.filter(c => +c.g === gr);
         if (!list.length) return { b: [P('', { align: 'C' })] };
         const bs = [];
         list.forEach((c, i) => {

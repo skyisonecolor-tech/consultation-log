@@ -140,3 +140,9 @@ table.ht td.hd{background:#ddd}
 .tcells{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .tcells input{flex:1 1 calc(25% - 30px);min-width:80px;width:auto!important}
 @media(max-width:640px){.tgrid{grid-template-columns:1fr}.tcells input{flex-basis:calc(50% - 10px)}}
+
+.grhead{margin:14px 0 6px;font-weight:700;border-bottom:2px solid var(--pri2);padding-bottom:3px}
+.subj .nm{display:flex;align-items:center;gap:4px}
+.subj .subdel{margin-left:auto}
+.subadd{display:flex;gap:6px;align-items:center;margin:2px 0 8px}
+.subadd input{max-width:300px}

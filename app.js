@@ -169,9 +169,9 @@ function normalize(m, g, sub, st) {
     [1, 2, 3].forEach(i => { d.basic[i] = Object.assign({ sel: [], etc: '' }, d.basic[i] || {}); });
     d.plc = d.plc || ''; d.keep = d.keep || 'keep'; d.period = d.period || ''; d.noshow = d.noshow || '';
     d.subs = d.subs || {}; d.note4 = d.note4 || '';
-    st.curriculum.filter(c => c.use !== false && c.group === g).forEach(c => {
-      const k = c.g + '|' + c.name; d.subs[k] = Object.assign({ ed: '', t: [] }, d.subs[k] || {});
-    });
+    // 4번 표 과목 목록: 처음에는 1학기 편제에서 불러오고, 이후에는 교사가 추가·삭제한 목록을 사용
+    if (!Array.isArray(d.subList)) d.subList = st.curriculum.filter(c => c.use !== false && c.group === g).map(c => ({ g: +c.g, name: c.name, kind: c.kind || '' }));
+    d.subList.forEach(x => { const k = x.g + '|' + x.name; d.subs[k] = Object.assign({ ed: '', t: [] }, d.subs[k] || {}); });
   }
   return d;
 }
@@ -259,19 +259,23 @@ function drawForm() {
       <label class="f">(2) 수행평가 자발적 미응시자를 줄일 수 있는 방안 * (여러 줄 가능)</label>${area('noshow')}</div>
      <div class="sec"><h4>${n++}. 1학기 학년별 교과(목) 편성 및 과목별 교수학습 및 평가 운영 계획 작성자</h4>
       <div class="hint">과목은 관리자의 '1학기 편제'에서 자동으로 나옵니다. <b>평가계획 편집자</b>를 먼저 입력하고, 그 과목을 수업하는 모든 교사를 추가하세요. 출력 시 편집자가 맨 앞에 옵니다.</div>`;
-    const cur = st.curriculum.filter(x => x.use !== false && x.group === c.group);
+    h += `<div class="row" style="margin-top:6px"><span class="hint">과목이 편제와 다르면 과목별 [삭제] 또는 학년별 [+ 과목 추가]로 고치세요.</span><span style="flex:1"></span><button class="btn s" onclick="subReload()">편제에서 빠진 과목 다시 불러오기</button></div>`;
     [1, 2, 3].forEach(gr => {
-      const list = cur.filter(x => +x.g === gr);
-      h += `<div style="margin:10px 0 4px;font-weight:700">${gr}학년</div>`;
-      if (!list.length) h += `<div class="hint">해당 과목 없음</div>`;
+      const list = d.subList.filter(x => +x.g === gr);
+      h += `<div class="grhead">${gr}학년</div>`;
+      if (!list.length) h += `<div class="hint" style="margin-bottom:6px">해당 과목 없음</div>`;
       list.forEach(x => {
         const k = gr + '|' + x.name, o = d.subs[k];
-        const idx = Object.keys(d.subs).indexOf(k);
-        h += `<div class="subj"><div class="nm">${esc(x.name)}<small>${esc(x.kind || '')}</small></div>
+        h += `<div class="subj"><div class="nm">${esc(x.name)}<small>${esc(x.kind || '')}</small><button class="btn s r subdel" title="이 과목 삭제" onclick="subDel('${esc(k)}')">삭제</button></div>
           <div class="tgrid"><div class="ted"><label class="f">평가계획 편집자 *</label><input data-sub="${esc(k)}" value="${esc(o.ed)}" placeholder="이름"></div>
           <div><label class="f">함께 수업하는 교사 (한 칸에 한 명)</label>${tCells(k)}</div></div>
           ${(!o.ed && o.t.some(Boolean)) ? '<div class="warnmsg">편집자를 입력해야 제출할 수 있습니다.</div>' : ''}</div>`;
       });
+      const have = new Set(list.map(x => x.name));
+      const opts = st.curriculum.filter(x => +x.g === gr && x.use !== false && !have.has(x.name));
+      h += `<div class="subadd"><input id="subAdd${gr}" list="dlCur${gr}" placeholder="${gr}학년 과목명 입력 또는 선택" onkeydown="if(event.key==='Enter'){event.preventDefault();subAdd(${gr})}">
+        <datalist id="dlCur${gr}">${opts.map(x => `<option value="${esc(x.name)}">${esc(x.group)}</option>`).join('')}</datalist>
+        <button class="btn s" onclick="subAdd(${gr})">+ ${gr}학년 과목 추가</button></div>`;
     });
     h += `<label class="f">비고</label>${inp('note4')}</div>
      <div class="sec"><h4>${n++}. 평가계획 수립 시 유의할 공통 사항</h4><div class="hint">관리자가 정한 문구(가~아)가 그대로 출력됩니다.</div></div>`;
@@ -289,6 +293,36 @@ function drawForm() {
   h += `</div>`;
   $('#formCard').innerHTML = h;
   schedulePreview(true);
+}
+function subDel(k) {
+  const d = S.cur.data, o = d.subs[k], name = k.split('|')[1];
+  if ((o.ed || o.t.some(Boolean)) && !confirm(`'${name}'을(를) 목록에서 삭제할까요? 입력한 교사 이름도 지워집니다.`)) return;
+  d.subList = d.subList.filter(x => (x.g + '|' + x.name) !== k); delete d.subs[k];
+  changed(); drawForm();
+}
+function subAdd(gr) {
+  const i = $('#subAdd' + gr), name = (i.value || '').trim();
+  if (!name) { i.focus(); return toast('추가할 과목명을 입력하세요.', true); }
+  const d = S.cur.data, k = gr + '|' + name;
+  if (d.subList.some(x => (x.g + '|' + x.name) === k)) return toast('이미 있는 과목입니다.', true);
+  const c = settings().curriculum.find(x => +x.g === gr && x.name === name);
+  d.subList.push({ g: gr, name, kind: c ? (c.kind || '') : '추가' });
+  const order = settings().curriculum.filter(x => x.group === S.cur.group).map(x => x.g + '|' + x.name);
+  d.subList.sort((a, b) => a.g - b.g || ((order.indexOf(a.g + '|' + a.name) + 1 || 999) - (order.indexOf(b.g + '|' + b.name) + 1 || 999)));
+  d.subs[k] = d.subs[k] || { ed: '', t: [] };
+  changed(); drawForm(); toast(`${gr}학년 '${name}'을(를) 추가했습니다.`);
+  setTimeout(() => { const e = document.querySelector(`[data-sub="${CSS.escape(k)}"]`); if (e) { e.scrollIntoView({ block: 'center' }); e.focus(); } }, 50);
+}
+function subReload() {
+  const d = S.cur.data; let n = 0;
+  settings().curriculum.filter(c => c.use !== false && c.group === S.cur.group).forEach(c => {
+    const k = c.g + '|' + c.name;
+    if (!d.subList.some(x => (x.g + '|' + x.name) === k)) { d.subList.push({ g: +c.g, name: c.name, kind: c.kind || '' }); d.subs[k] = d.subs[k] || { ed: '', t: [] }; n++; }
+  });
+  const order = settings().curriculum.filter(x => x.group === S.cur.group).map(x => x.g + '|' + x.name);
+  d.subList.sort((a, b) => a.g - b.g || ((order.indexOf(a.g + '|' + a.name) + 1 || 999) - (order.indexOf(b.g + '|' + b.name) + 1 || 999)));
+  if (n) { changed(); drawForm(); }
+  toast(n ? `${n}개 과목을 다시 불러왔습니다.` : '빠진 과목이 없습니다.');
 }
 function tCells(k) {
   const o = S.cur.data.subs[k], n = Math.max(4, o.t.length);
@@ -418,7 +452,7 @@ function validate(c) {
     if (!d.plc.trim()) err.push('전문적 학습공동체 활동 주제');
     if (d.keep === 'chg' && !d.period.trim()) err.push('변경할 수행평가 결과물 보관 기간');
     if (!d.noshow.trim()) err.push('수행평가 자발적 미응시자 감소 방안');
-    const miss = Object.keys(d.subs).filter(k => st.curriculum.some(x => x.use !== false && x.group === c.group && (x.g + '|' + x.name) === k) && !d.subs[k].ed);
+    const miss = d.subList.map(x => x.g + '|' + x.name).filter(k => !d.subs[k].ed);
     if (miss.length) err.push('평가계획 편집자: ' + miss.map(k => k.split('|')[1]).join(', '));
   }
   return err;
