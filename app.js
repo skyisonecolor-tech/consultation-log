@@ -4,7 +4,7 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const clone = o => JSON.parse(JSON.stringify(o));
 const ko = a => [...a].sort((x, y) => x.localeCompare(y, 'ko'));
-const ST_LABEL = { submitted: '제출 완료', temp: '임시저장', '': '미제출' };
+const ST_LABEL = { submitted: '제출 완료', temp: '작성 중', '': '미작성' };
 const ST_CLS = { submitted: 'b-sub', temp: 'b-tmp', '': 'b-no' };
 const M_LABEL = { ready: '준비', open: '오픈', closed: '마감' };
 
@@ -105,7 +105,7 @@ function startWrite() {
     const data = normalize(m, g, r.sub, S.pub.settings);
     const changedWriter = data.writer !== writer;
     data.writer = writer;
-    S.cur = { meeting: m, group: g, pw, data, status: r.status, updatedAt: r.updatedAt, dirty: !!r.sub && changedWriter, admin: false };
+    S.cur = { meeting: m, group: g, pw, data, status: r.status, updatedAt: r.updatedAt, dirty: !!(r.sub && r.sub.writer) && changedWriter, admin: false };
     renderTeacher(); window.scrollTo(0, 0);
   });
 }
@@ -489,13 +489,13 @@ const groupsA = () => S.admin.settings.groups.map(g => g.name);
 function aMeet() {
   const ms = S.admin.meetings;
   let h = `<div class="card"><h3>협의록 목록</h3>
-   <table class="ed"><colgroup><col style="width:120px"><col><col style="width:22%"><col style="width:200px"><col style="width:170px"><col style="width:70px"><col style="width:170px"></colgroup>
+   <table class="ed"><colgroup><col style="width:120px"><col><col style="width:22%"><col style="width:200px"><col style="width:170px"><col style="width:80px"><col style="width:170px"></colgroup>
    <tr><th>양식</th><th>파일 제목</th><th>안건</th><th>일시</th><th>상태</th><th>제출</th><th></th></tr>
    ${ms.map(m => {
-     const n = groupsA().filter(g => (S.admin.subs[m.id + '|' + g] || {}).status === 'submitted').length;
+     const c = stCount(m);
      return `<tr><td>${m.type === 1 ? '① 교과협의회 조직' : '② 새학년·평가계획'}</td><td>${esc(m.file)}</td><td>${esc(m.agenda)}</td><td>${esc(DOC.dateStr(m))}</td>
      <td><span class="tog">${['ready', 'open', 'closed'].map(s => `<span class="${m.status === s ? 'on' : ''}" onclick="setMStatus('${m.id}','${s}')">${M_LABEL[s]}</span>`).join('')}</span></td>
-     <td style="text-align:center">${n}/${groupsA().length}</td>
+     <td style="text-align:center;font-size:12px">${c.submitted}/${groupsA().length}<div class="hint">작성 중 ${c.temp}</div></td>
      <td><button class="btn s" onclick="editMeeting('${m.id}')">편집</button> <button class="btn s" onclick="dupMeeting('${m.id}')">복제</button> <button class="btn s r" onclick="delMeeting('${m.id}')">삭제</button></td></tr>`;
    }).join('') || '<tr><td colspan="7" class="empty">협의록이 없습니다.</td></tr>'}</table>
    <div class="row" style="margin-top:10px"><button class="btn p" onclick="newMeeting(1)">+ ① 교과협의회 조직형 만들기</button><button class="btn p" onclick="newMeeting(2)">+ ② 새학년 준비·평가계획형 만들기</button></div>
@@ -565,21 +565,62 @@ function saveMeetingEdit() {
 }
 
 // --- 제출 현황 ---
+function stCount(m) {
+  const c = { submitted: 0, temp: 0, '': 0 };
+  groupsA().forEach(g => { const s = S.admin.subs[m.id + '|' + g]; c[s ? s.status : '']++; });
+  return c;
+}
 function aStatus() {
   const ms = S.admin.meetings, gs = groupsA();
-  let h = `<div class="card"><h3>제출 현황</h3><div style="overflow-x:auto"><table class="ed" style="min-width:900px"><colgroup><col style="width:24%"></colgroup>
+  let h = `<div class="card"><h3>제출 현황</h3>
+   <div class="row" style="margin-bottom:8px;gap:14px"><span><span class="badge b-no">미작성</span> <span class="hint">아직 들어오지 않음</span></span>
+    <span><span class="badge b-tmp">작성 중</span> <span class="hint">작성 화면에 들어왔거나 임시저장</span></span>
+    <span><span class="badge b-sub">제출 완료</span> <span class="hint">제출함</span></span></div>
+   <div style="overflow-x:auto"><table class="ed" style="min-width:1000px"><colgroup><col style="width:23%"></colgroup>
    <tr><th>협의록</th>${gs.map(g => `<th>${esc(g)}</th>`).join('')}</tr>
-   ${ms.map(m => `<tr><td><span class="badge b-${m.status}">${M_LABEL[m.status]}</span> ${esc(m.file)}</td>${gs.map(g => {
-     const s = S.admin.subs[m.id + '|' + g]; const st = s ? s.status : '';
-     return `<td style="text-align:center"><span class="badge ${ST_CLS[st]}">${ST_LABEL[st]}</span>${s ? `<div class="hint">${esc(s.updatedAt)}${s.by === '관리자' ? ' (관리자)' : ''}</div>` : ''}
-       <div style="margin-top:3px"><button class="btn s" onclick="adminOpenSub('${m.id}','${esc(g)}')">${s ? '보기·수정' : '대신 작성'}</button>${s ? ` <button class="btn s r" onclick="adminDelSub('${m.id}','${esc(g)}')">삭제</button>` : ''}</div></td>`;
-   }).join('')}</tr>`).join('')}</table></div></div>
+   ${ms.map(m => { const c = stCount(m); return `<tr><td><span class="badge b-${m.status}">${M_LABEL[m.status]}</span> ${esc(m.file)}
+      <div class="hint" style="margin:4px 0">미작성 ${c['']} · 작성 중 ${c.temp} · 제출 완료 ${c.submitted}</div>
+      <div class="row" style="gap:4px"><button class="btn s" onclick="adminResetMeeting('${m.id}','unsubmit')" ${c.submitted ? '' : 'disabled'}>제출 전체 해제</button>
+      <button class="btn s r" onclick="adminResetMeeting('${m.id}','clear')" ${c.submitted + c.temp ? '' : 'disabled'}>전체 초기화</button></div></td>
+     ${gs.map(g => {
+       const s = S.admin.subs[m.id + '|' + g]; const st = s ? s.status : '';
+       let btns = `<button class="btn s" onclick="adminOpenSub('${m.id}','${esc(g)}')">${s ? '보기·수정' : '대신 작성'}</button>`;
+       if (st === 'submitted') btns += `<button class="btn s" title="내용은 그대로 두고 '작성 중'으로 되돌립니다" onclick="adminSetStatus('${m.id}','${esc(g)}','temp')">제출 해제</button>`;
+       if (st === 'temp' && s.data && Object.keys(s.data).length) btns += `<button class="btn s g" title="현재 내용으로 '제출 완료' 처리" onclick="adminSetStatus('${m.id}','${esc(g)}','submitted')">제출 처리</button>`;
+       if (s) btns += `<button class="btn s r" title="입력 내용을 지우고 '미작성'으로 되돌립니다" onclick="adminDelSub('${m.id}','${esc(g)}')">초기화</button>`;
+       return `<td style="text-align:center"><span class="badge ${ST_CLS[st]}">${ST_LABEL[st]}</span>${s ? `<div class="hint">${esc(s.updatedAt)}${s.by === '관리자' ? ' (관리자)' : ''}</div>` : ''}
+         <div class="row" style="gap:3px;justify-content:center;margin-top:4px">${btns}</div></td>`;
+     }).join('')}</tr>`; }).join('')}</table></div>
+   <div class="hint" style="margin-top:6px">제출 해제: 내용은 그대로, '작성 중'으로 되돌려 교사가 다시 제출하게 합니다. · 초기화: 입력 내용을 지우고 '미작성'으로 되돌립니다(되돌릴 수 없음).</div></div>
    <div class="card"><h3>교과 비밀번호</h3><table class="ed"><tr>${gs.map(g => `<th>${esc(g)}</th>`).join('')}</tr>
-   <tr>${gs.map(g => `<td style="text-align:center">${S.admin.pwSet[g] ? '설정됨' : '<span class="hint">미설정</span>'}<div style="margin-top:4px"><button class="btn s" onclick="adminResetPw('${esc(g)}')">비밀번호 초기화</button></div><div style="margin-top:4px"><button class="btn s r" onclick="adminResetGroup('${esc(g)}')">전체 초기화</button></div></td>`).join('')}</tr></table>
-   <div class="hint" style="margin-top:6px">비밀번호 초기화: 입력 내용은 그대로, 다음 접속 때 새 비밀번호를 정합니다. · 전체 초기화: 비밀번호와 그 교과의 모든 협의록 입력 내용을 지웁니다.</div></div>
+   <tr>${gs.map(g => `<td style="text-align:center">${S.admin.pwSet[g] ? '설정됨' : '<span class="hint">미설정</span>'}<div style="margin-top:4px"><button class="btn s" onclick="adminResetPw('${esc(g)}')">비밀번호 초기화</button></div><div style="margin-top:4px"><button class="btn s r" onclick="adminResetGroup('${esc(g)}')">교과 전체 초기화</button></div></td>`).join('')}</tr></table>
+   <div class="hint" style="margin-top:6px">비밀번호 초기화: 입력 내용은 그대로, 다음 접속 때 새 비밀번호를 정합니다. · 교과 전체 초기화: 비밀번호와 그 교과의 모든 협의록 입력 내용을 지웁니다.</div></div>
    <div id="aEditorHost"></div>`;
   $('#aBody').innerHTML = h;
   if (S.cur && S.cur.admin) { renderEditor($('#aEditorHost')); }
+}
+function adminSetStatus(mid, g, status) {
+  const msg = status === 'temp' ? `[${g}] 제출을 해제하고 '작성 중'으로 되돌릴까요? (내용은 그대로)` : `[${g}] 현재 내용으로 '제출 완료' 처리할까요?`;
+  if (!confirm(msg)) return;
+  run(async () => {
+    const r = await aCall('adminSetStatus', { meetingId: mid, group: g, status });
+    Object.assign(S.admin.subs[mid + '|' + g], { status, updatedAt: r.updatedAt, by: '관리자' });
+    if (S.cur && S.cur.admin && S.cur.group === g && S.cur.meeting.id === mid) S.cur.status = status;
+    aStatus(); toast(status === 'temp' ? "'작성 중'으로 되돌렸습니다." : "'제출 완료'로 처리했습니다.");
+  });
+}
+function adminResetMeeting(mid, mode) {
+  const m = S.admin.meetings.find(x => x.id === mid);
+  const msg = mode === 'unsubmit' ? `'${m.file}'의 모든 교과 제출을 해제하고 '작성 중'으로 되돌릴까요? (내용은 그대로)`
+    : `'${m.file}'의 모든 교과 입력 내용을 지우고 '미작성'으로 되돌릴까요?\n되돌릴 수 없습니다.`;
+  if (!confirm(msg)) return;
+  if (mode === 'clear' && prompt("확인을 위해 '초기화'라고 입력하세요.") !== '초기화') return toast('취소했습니다.');
+  run(async () => {
+    await aCall('adminResetMeeting', { meetingId: mid, mode });
+    await adminReload();
+    if (S.cur && S.cur.admin && S.cur.meeting.id === mid) S.cur = null;
+    aStatus(); toast(mode === 'unsubmit' ? '제출을 모두 해제했습니다.' : '협의록을 모두 초기화했습니다.');
+  });
 }
 function adminOpenSub(mid, g) {
   if (!confirmLeave()) return;
@@ -597,7 +638,7 @@ function adminSaveCur(submit) {
   });
 }
 function adminDelSub(mid, g) {
-  if (!confirm(`[${g}] 입력 내용을 삭제할까요? 되돌릴 수 없습니다.`)) return;
+  if (!confirm(`[${g}] 입력 내용을 지우고 '미작성'으로 되돌릴까요? 되돌릴 수 없습니다.`)) return;
   run(async () => { await aCall('adminDeleteSub', { meetingId: mid, group: g }); delete S.admin.subs[mid + '|' + g]; if (S.cur && S.cur.group === g && S.cur.meeting.id === mid) S.cur = null; aStatus(); toast('삭제했습니다.'); });
 }
 function adminResetPw(g) {
@@ -698,8 +739,8 @@ function aOut() {
      <td class="hint" id="pc_${esc(g)}">-</td><td><button class="btn s" onclick="outOne('${esc(g)}','hwpx')">HWPX</button></td><td><button class="btn s" onclick="outOne('${esc(g)}','pdf')">인쇄·PDF</button></td></tr>`; }).join('')}</table></div>
    <div class="sec"><h4>통합 (교과 순서대로 · 교과마다 새 쪽, 쪽 번호 1부터)</h4>
     <div class="row"><span class="hint">포함:</span> <label><input type="checkbox" checked disabled> 제출 완료</label>
-     <label><input type="checkbox" ${S.outOpt.temp ? 'checked' : ''} onchange="S.outOpt.temp=this.checked"> 임시저장</label>
-     <label><input type="checkbox" ${S.outOpt.blank ? 'checked' : ''} onchange="S.outOpt.blank=this.checked"> 미제출 교과는 빈 양식으로</label></div>
+     <label><input type="checkbox" ${S.outOpt.temp ? 'checked' : ''} onchange="S.outOpt.temp=this.checked"> 작성 중</label>
+     <label><input type="checkbox" ${S.outOpt.blank ? 'checked' : ''} onchange="S.outOpt.blank=this.checked"> 미작성 교과는 빈 양식으로</label></div>
     <div class="row" style="margin-top:10px"><button class="btn p" onclick="outAll('hwpx')">통합 HWPX</button><button class="btn p" onclick="outAll('pdf')">통합 인쇄·PDF</button><button class="btn" onclick="outZip()">교과별 HWPX 한꺼번에(ZIP)</button></div>
     <div class="hint" style="margin-top:8px">PDF: 인쇄 창에서 '대상'을 'PDF로 저장'으로 고르고, 용지 A4 · 여백 없음 · 배율 100%로 저장하세요.</div></div></div>`;
   $('#aBody').innerHTML = h;

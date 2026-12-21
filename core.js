@@ -33,6 +33,10 @@ function coreHandle(req, st) {
         st.lock(() => { if (!st.getPw(g)) { st.setPw(g, st.hash(g + '|' + pw)); created = true; st.log([now, '', g, '비밀번호 설정', '교사']); } });
       }
       checkPw(g, pw);
+      // 처음 들어오면 '작성 중'으로 표시
+      if (m.status === 'open' && !st.getSub(key(m.id, g))) {
+        st.lock(() => { if (!st.getSub(key(m.id, g))) { st.setSub(key(m.id, g), { meetingId: m.id, group: g, status: 'temp', updatedAt: now, by: '교사', data: {} }); st.log([now, m.id, g, '작성 시작', '교사']); } });
+      }
       const s = st.getSub(key(m.id, g));
       return { created, sub: s ? s.data : null, status: s ? s.status : '', updatedAt: s ? s.updatedAt : '' };
     }
@@ -72,9 +76,34 @@ function coreHandle(req, st) {
       });
       return { updatedAt: now };
     }
+    case 'adminSetStatus': {
+      admin();
+      const k = key(req.meetingId, req.group), s = st.getSub(k);
+      need(s, '입력 내용이 없습니다.');
+      need(req.status === 'temp' || req.status === 'submitted', '상태 값이 올바르지 않습니다.');
+      st.lock(() => {
+        st.setSub(k, { meetingId: s.meetingId, group: s.group, status: req.status, updatedAt: now, by: '관리자', data: s.data || {} });
+        st.log([now, req.meetingId, req.group, req.status === 'temp' ? '제출 해제(작성 중)' : '제출 처리', '관리자']);
+      });
+      return { updatedAt: now };
+    }
+    case 'adminResetMeeting': {
+      admin();
+      const mid = String(req.meetingId || ''), clear = req.mode === 'clear';
+      st.lock(() => {
+        const subs = st.getSubs();
+        Object.keys(subs).filter(k => subs[k].meetingId === mid).forEach(k => {
+          const s = subs[k];
+          if (clear) st.delSub(k);
+          else if (s.status === 'submitted') st.setSub(k, { meetingId: s.meetingId, group: s.group, status: 'temp', updatedAt: now, by: '관리자', data: s.data || {} });
+        });
+        st.log([now, mid, '(전체)', clear ? '협의록 전체 초기화(미작성)' : '제출 전체 해제(작성 중)', '관리자']);
+      });
+      return { ok: true };
+    }
     case 'adminDeleteSub': {
       admin();
-      st.lock(() => { st.delSub(key(req.meetingId, req.group)); st.log([now, req.meetingId, req.group, '제출 삭제', '관리자']); });
+      st.lock(() => { st.delSub(key(req.meetingId, req.group)); st.log([now, req.meetingId, req.group, '초기화(미작성)', '관리자']); });
       return { ok: true };
     }
     case 'adminResetPw': {
