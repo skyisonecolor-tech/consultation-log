@@ -11,7 +11,7 @@ const API = (() => {
     return {
       now: () => new Date().toLocaleString('sv-SE').slice(0, 16),
       hash: fnv,
-      checkAdmin: pw => fnv(pw) === '75016d',
+      checkAdmin: pw => pw === 'demo',   // 체험 모드 전용 관리자 암호
       getSettings: () => db.settings, setSettings: v => { db.settings = v; save(); },
       getMeetings: () => db.meetings, setMeetings: v => { db.meetings = v; save(); },
       getSubs: () => db.subs, getSub: k => db.subs[k], setSub: (k, v) => { db.subs[k] = v; save(); }, delSub: k => { delete db.subs[k]; save(); },

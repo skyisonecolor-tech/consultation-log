@@ -126,3 +126,17 @@ table.ht td.hd{background:#ddd}
 .btn.big{font-size:16px;padding:12px 36px;border-radius:8px}
 .ebar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 14px}
 .einfo{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+
+/* 교사가 입력하는 칸: 연한 음영 */
+#formCard input:not(:disabled):not([type=checkbox]):not([type=radio]),#formCard textarea,#formCard select:not(:disabled),#formCard .chips,.entry input{background:#fff8dc;border-color:#ead9a0}
+#formCard input:not(:disabled):not([type=checkbox]):not([type=radio]):focus,#formCard textarea:focus,#formCard select:focus,.entry input:focus{background:#fffdf3}
+#formCard .chips input{background:transparent!important}
+#formCard input:disabled,#formCard select:disabled{background:#eef1f4;border-color:#dde3e8;color:#555}
+.fillnote{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--mut)}
+.fillnote i{display:inline-block;width:26px;height:14px;background:#fff8dc;border:1px solid #ead9a0;border-radius:3px}
+/* 함께 수업하는 교사 칸 */
+.tgrid{display:grid;grid-template-columns:minmax(120px,160px) 1fr;gap:10px}
+.ted input{border-width:2px!important}
+.tcells{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.tcells input{flex:1 1 calc(25% - 30px);min-width:80px;width:auto!important}
+@media(max-width:640px){.tgrid{grid-template-columns:1fr}.tcells input{flex-basis:calc(50% - 10px)}}

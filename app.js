@@ -79,7 +79,7 @@ function renderTeacher() {
    <div class="card step"><h3><span class="sn">4</span>${!g ? '비밀번호' : pwSet ? '비밀번호 입력' : '비밀번호 설정'}</h3>`;
   if (!g) h += `<div class="hint">교과를 먼저 선택하세요.</div>`;
   else if (pwSet) h += `<div style="max-width:320px"><input type="password" id="enPw" placeholder="${esc(g)} 비밀번호" onkeydown="if(event.key==='Enter')startWrite()"></div>
-     <div class="hint" style="margin-top:6px">[${esc(g)}] 교과에 이미 설정된 비밀번호를 입력하세요. 잊었다면 관리자에게 초기화를 요청하세요.</div>`;
+     <div class="hint" style="margin-top:6px">[${esc(g)}] 교과에 이미 설정된 비밀번호를 입력하세요. 제출한 뒤에도 마감 전까지 이 비밀번호로 들어와 수정할 수 있습니다. 잊었다면 관리자에게 초기화를 요청하세요.</div>`;
   else h += `<div class="g2" style="max-width:500px"><input type="password" id="enPw" placeholder="새 비밀번호 (4자리 이상)"><input type="password" id="enPw2" placeholder="비밀번호 확인" onkeydown="if(event.key==='Enter')startWrite()"></div>
      <div class="hint" style="margin-top:6px">[${esc(g)}] 교과를 처음 작성합니다. 교과 선생님들이 함께 쓸 비밀번호를 정해 주세요(협의록 ①·② 공통). 다른 컴퓨터에서도 이 비밀번호로 이어서 작성합니다.</div>`;
   h += `</div>
@@ -122,13 +122,36 @@ function backToEntry() {
 }
 
 // ---------------- 입력 데이터 ----------------
+// 세부 교과(협의록① '교과' 칸): 편제에 area가 없으면 과목명으로 추정
+function areaOf(c) {
+  if (c.area) return c.area;
+  const n = c.name, g = c.group;
+  if (/한자|한문/.test(n)) return '한문';
+  if (/일본어/.test(n)) return '일본어';
+  if (/중국어/.test(n)) return '중국어';
+  if (/^(논술|인간과 심리|교육의 이해|생태와 환경)$/.test(n)) return '교양';
+  if (g === '국어·한문') return '국어';
+  if (g === '수학') return '수학';
+  if (g === '외국어') return '영어';
+  if (g === '사회·진로') return /한국사|세계사|역사/.test(n) ? '역사' : /윤리/.test(n) ? '도덕' : /진로/.test(n) ? '진로' : '사회';
+  if (g === '과학·정보') return /정보|데이터|프로그래밍|인공지능/.test(n) ? '정보' : '과학';
+  if (g === '체육·예술') return /음악/.test(n) ? '음악' : /미술/.test(n) ? '미술' : '체육';
+  return '';
+}
+function curRows(st, g) {
+  return st.curriculum.filter(x => x.use !== false && x.group === g)
+    .map(x => ({ g: areaOf(x), sub: x.name, gr: String(x.g), t: [], note: '' }))
+    .sort((a, b) => +a.gr - +b.gr);
+}
 function normalize(m, g, sub, st) {
   const d = sub ? clone(sub) : {};
   const grp = st.groups.find(x => x.name === g) || {};
   d.head = d.head || ''; d.att = d.att || []; d.writer = d.writer || '';
   if (m.type === 1) {
     d.chong = d.chong || '';
-    d.rows = (d.rows && d.rows.length) ? d.rows : [{ g: '', sub: '', gr: '', t: [], note: '' }];
+    d.rows = (d.rows || []).filter(r => r.g || r.sub || r.gr || (r.t || []).length || r.note);
+    if (!d.rows.length) d.rows = curRows(st, g);
+    if (!d.rows.length) d.rows = [{ g: '', sub: '', gr: '', t: [], note: '' }];
     d.rows.forEach(r => r.t = r.t || []);
     d.open = [0, 1].map(i => Object.assign({ n: '', sub: '', gr: '' }, (d.open || [])[i] || {}));
     if (grp.intern) {
@@ -179,7 +202,8 @@ function drawForm() {
   const c = S.cur, m = c.meeting, st = settings(), g = st.groups.find(x => x.name === c.group) || {};
   const d = c.data;
   let h = `<h3 style="margin-bottom:4px">${esc(c.group)} · ${esc(m.file)}</h3>
-   <div class="hint">${c.admin ? '<b style="color:#c62828">관리자 수정 모드</b> · ' : ''}상태: <span class="badge ${ST_CLS[c.status || '']}">${ST_LABEL[c.status || '']}</span> ${c.updatedAt ? '· 마지막 저장 ' + esc(c.updatedAt) : ''}</div>
+   <div class="hint">${c.admin ? '<b style="color:#c62828">관리자 수정 모드</b> · ' : ''}상태: <span class="badge ${ST_CLS[c.status || '']}">${ST_LABEL[c.status || '']}</span> ${c.updatedAt ? '· 마지막 저장 ' + esc(c.updatedAt) : ''} <span class="fillnote" style="margin-left:8px"><i></i>입력하는 칸</span></div>
+   ${(!c.admin && c.status === 'submitted' && m.status === 'open') ? '<div class="note blue" style="margin-top:10px">이미 <b>제출한 협의록</b>입니다. 마감 전까지 내용을 고친 뒤 <b>[수정 내용 제출]</b>을 누르면 다시 반영됩니다.</div>' : ''}
    <div class="sec" style="margin-top:12px;border-top:none;padding-top:0"><h4>기본 정보</h4>
     <div class="g2"><div><label class="f">일시 (관리자 설정)</label><input value="${esc(DOC.dateStr(m))}" disabled></div>
     <div><label class="f">장소 (관리자 설정)</label><input value="${esc((m.places || {})[c.group] || '')}" disabled></div></div>
@@ -191,14 +215,14 @@ function drawForm() {
     h += `<div class="sec"><h4>1. ${m.year}학년도 교과부장 및 총무</h4>
       <div class="g2"><div><label class="f">교과부장 (기본 정보와 같음)</label><input value="${esc(d.head)}" disabled id="headMirror"></div><div><label class="f">총무</label>${inp('chong', '이름')}</div></div></div>
      <div class="sec"><h4>2. ${m.year}학년도 과목별 담당 교사</h4>
-      <div class="row" style="margin-bottom:6px"><button class="btn s" onclick="loadCurRows()">1학기 편제에서 과목 불러오기</button><span class="hint">담당 교사는 출력 시 가나다 순 정렬</span></div>
+      <div class="hint" style="margin-bottom:6px">1학기 편제의 과목이 자동으로 들어와 있습니다. 칸을 고치거나 행을 추가·삭제할 수 있습니다. 담당 교사는 출력 시 가나다 순으로 정렬됩니다.</div>
       <table class="ed"><colgroup><col style="width:15%"><col style="width:25%"><col style="width:11%"><col><col style="width:13%"><col style="width:34px"></colgroup>
       <tr><th>교과</th><th>과목</th><th>학년</th><th>담당 교사</th><th>비고</th><th></th></tr>
       ${d.rows.map((r, i) => `<tr><td>${inp(`rows.${i}.g`, '예: 국어')}</td><td>${inp(`rows.${i}.sub`, '', 'list="dlSub"')}</td>
         <td><select data-p="rows.${i}.gr"><option value=""></option>${[1, 2, 3].map(x => `<option ${String(r.gr) === String(x) ? 'selected' : ''}>${x}</option>`).join('')}</select></td>
         <td>${chipBox(`rows.${i}.t`, '이름')}</td><td>${inp(`rows.${i}.note`)}</td>
         <td><button class="btn s r" title="행 삭제" onclick="rowDel(${i})">✕</button></td></tr>`).join('')}
-      </table><button class="btn s" style="margin-top:6px" onclick="rowAdd()">+ 행 추가</button>
+      </table><div class="row" style="margin-top:6px"><button class="btn s" onclick="rowAdd()">+ 행 추가</button><button class="btn s" onclick="loadCurRows()">편제에서 빠진 과목 다시 불러오기</button></div>
       <datalist id="dlSub">${st.curriculum.filter(x => x.group === c.group && x.use !== false).map(x => `<option value="${esc(x.name)}">`).join('')}</datalist></div>
      <div class="sec"><h4>3. ${m.year}학년도 전교사 대상 수업 공개 교사</h4>
       <table class="ed"><colgroup><col style="width:26%"><col><col><col style="width:20%"></colgroup><tr><th></th><th>이름</th><th>과목</th><th>대상 학년</th></tr>
@@ -240,9 +264,9 @@ function drawForm() {
         const k = gr + '|' + x.name, o = d.subs[k];
         const idx = Object.keys(d.subs).indexOf(k);
         h += `<div class="subj"><div class="nm">${esc(x.name)}<small>${esc(x.kind || '')}</small></div>
-          <div class="g2"><div><label class="f">평가계획 편집자 *</label><input data-sub="${esc(k)}" value="${esc(o.ed)}" placeholder="이름"></div>
-          <div><label class="f">함께 수업하는 교사</label>${chipBoxSub(k)}</div></div>
-          ${(!o.ed && o.t.length) ? '<div class="warnmsg">편집자를 입력해야 제출할 수 있습니다.</div>' : ''}</div>`;
+          <div class="tgrid"><div class="ted"><label class="f">평가계획 편집자 *</label><input data-sub="${esc(k)}" value="${esc(o.ed)}" placeholder="이름"></div>
+          <div><label class="f">함께 수업하는 교사 (한 칸에 한 명)</label>${tCells(k)}</div></div>
+          ${(!o.ed && o.t.some(Boolean)) ? '<div class="warnmsg">편집자를 입력해야 제출할 수 있습니다.</div>' : ''}</div>`;
       });
     });
     h += `<label class="f">비고</label>${inp('note4')}</div>
@@ -262,6 +286,17 @@ function drawForm() {
   $('#formCard').innerHTML = h;
   schedulePreview(true);
 }
+function tCells(k) {
+  const o = S.cur.data.subs[k], n = Math.max(4, o.t.length);
+  let h = '<div class="tcells">';
+  for (let i = 0; i < n; i++) h += `<input data-subt="${esc(k)}" data-i="${i}" value="${esc(o.t[i] || '')}" placeholder="교사 ${i + 1}">`;
+  return h + `<button class="btn s" title="칸 추가" onclick="tCellAdd('${esc(k)}')">+ 칸</button></div>`;
+}
+function tCellAdd(k) {
+  const o = S.cur.data.subs[k]; while (o.t.length < 4) o.t.push('');
+  o.t.push(''); drawForm();
+  setTimeout(() => { const ins = document.querySelectorAll(`[data-subt="${CSS.escape(k)}"]`); if (ins.length) ins[ins.length - 1].focus(); }, 30);
+}
 function chipBoxSub(k) {
   const arr = S.cur.data.subs[k].t;
   return `<div class="chips" data-chipsub="${esc(k)}" onclick="this.querySelector('input').focus()">${arr.map((n, i) => `<span class="chip">${esc(n)}<b onclick="chipSubDel('${esc(k)}',${i})">×</b></span>`).join('')}<input placeholder="이름 입력 후 Enter"></div>`;
@@ -270,6 +305,7 @@ function onFormInput(e) {
   const t = e.target;
   if (t.dataset.p && t.type !== 'radio') { setAt(t.dataset.p, t.value); if (t.dataset.p === 'head') { const mm = $('#headMirror'); if (mm) mm.value = t.value; } if (t.dataset.p === 'writer') { const w = $('#ebWriter'); if (w) w.textContent = t.value; } changed(); }
   else if (t.dataset.sub !== undefined && t.dataset.sub !== '') { S.cur.data.subs[t.dataset.sub].ed = t.value.trim(); changed(); }
+  else if (t.dataset.subt) { const a = S.cur.data.subs[t.dataset.subt].t, i = +t.dataset.i; while (a.length <= i) a.push(''); a[i] = t.value.trim(); changed(); }
 }
 function onFormChange(e) {
   const t = e.target;
@@ -280,7 +316,7 @@ function onFormChange(e) {
     if (t.checked) { if (!b.sel.includes(t.value)) b.sel.push(t.value); } else b.sel = b.sel.filter(x => x !== t.value);
     changed(); const tabs = document.querySelectorAll('.gtab .badge'); const i = +t.dataset.basic - 1;
     if (tabs[i]) tabs[i].textContent = b.sel.length + b.etc.split('\n').filter(s => s.trim()).length;
-  } else if (t.dataset.sub) { drawFormKeep(); }
+  } else if (t.dataset.sub || t.dataset.subt) { drawFormKeep(); }
 }
 function splitNames(v) { return v.split(/[,，、\/]+|\s{1,}/).map(s => s.trim()).filter(Boolean); }
 function chipTarget(t) { const box = t.closest('.chips'); if (!box || t.tagName !== 'INPUT') return null; return box; }
@@ -318,7 +354,7 @@ function redrawChips(box, focus = true) {
 function drawFormKeep() { // 편집자 경고 표시만 갱신
   document.querySelectorAll('.subj').forEach(el => {
     const i = el.querySelector('[data-sub]'); if (!i) return; const o = S.cur.data.subs[i.dataset.sub];
-    let w = el.querySelector('.warnmsg'); const need = !o.ed && o.t.length;
+    let w = el.querySelector('.warnmsg'); const need = !o.ed && o.t.some(Boolean);
     if (need && !w) { w = document.createElement('div'); w.className = 'warnmsg'; w.textContent = '편집자를 입력해야 제출할 수 있습니다.'; el.appendChild(w); }
     if (!need && w) w.remove();
   });
@@ -332,7 +368,7 @@ function loadCurRows() {
   const list = st.curriculum.filter(x => x.use !== false && x.group === S.cur.group);
   d.rows = d.rows.filter(r => r.g || r.sub || r.t.length || r.note);
   let added = 0;
-  list.forEach(x => { if (!d.rows.some(r => r.sub === x.name && String(r.gr) === String(x.g))) { d.rows.push({ g: '', sub: x.name, gr: String(x.g), t: [], note: '' }); added++; } });
+  list.forEach(x => { if (!d.rows.some(r => r.sub === x.name && String(r.gr) === String(x.g))) { d.rows.push({ g: areaOf(x), sub: x.name, gr: String(x.g), t: [], note: '' }); added++; } });
   d.rows.sort((a, b) => (+a.gr || 9) - (+b.gr || 9));
   if (!d.rows.length) d.rows.push({ g: '', sub: '', gr: '', t: [], note: '' });
   changed(); drawForm(); toast(`${added}개 과목을 불러왔습니다.`);
@@ -583,11 +619,12 @@ function aCur() {
    <div class="row" style="margin-bottom:8px"><select style="width:auto" onchange="S.curF.g=this.value;aCur()"><option value="">전체 학년</option>${[1, 2, 3].map(x => `<option value="${x}" ${+S.curF.g === x ? 'selected' : ''}>${x}학년</option>`).join('')}</select>
    <select style="width:auto" onchange="S.curF.grp=this.value;aCur()"><option value="">전체 교과</option>${gs.map(g => `<option ${S.curF.grp === g ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select>
    <button class="btn s" onclick="curAdd()">+ 과목 추가</button><span style="flex:1"></span><button class="btn p" onclick="saveSettings('1학기 편제')">저장</button></div>
-   <table class="ed"><colgroup><col style="width:80px"><col><col style="width:150px"><col style="width:170px"><col style="width:60px"><col style="width:60px"></colgroup>
-   <tr><th>학년</th><th>과목명</th><th>소속 교과</th><th>구분(메모)</th><th>사용</th><th></th></tr>
+   <table class="ed"><colgroup><col style="width:80px"><col><col style="width:150px"><col style="width:130px"><col style="width:170px"><col style="width:60px"><col style="width:60px"></colgroup>
+   <tr><th>학년</th><th>과목명</th><th>소속 교과</th><th>세부 교과(협의록①)</th><th>구분(메모)</th><th>사용</th><th></th></tr>
    ${rows.map(({ c, i }) => `<tr style="${c.use === false ? 'opacity:.5' : ''}"><td><select onchange="curSet(${i},'g',+this.value)">${[1, 2, 3].map(x => `<option ${+c.g === x ? 'selected' : ''}>${x}</option>`).join('')}</select></td>
      <td><input value="${esc(c.name)}" onchange="curSet(${i},'name',this.value.trim())"></td>
      <td><select onchange="curSet(${i},'group',this.value)">${gs.map(g => `<option ${g === c.group ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select></td>
+     <td><input value="${esc(areaOf(c))}" onchange="curSet(${i},'area',this.value.trim())"></td>
      <td><input value="${esc(c.kind || '')}" onchange="curSet(${i},'kind',this.value)"></td>
      <td style="text-align:center"><input type="checkbox" ${c.use !== false ? 'checked' : ''} onchange="curSet(${i},'use',this.checked);aCur()"></td>
      <td><button class="btn s r" onclick="curDel(${i})">삭제</button></td></tr>`).join('')}</table></div>`;
