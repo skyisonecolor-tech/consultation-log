@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>교과협의록 취합</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <h1 id="appTitle">교과협의록 취합</h1>
+  <span class="demo" id="demoBadge" style="display:none">체험 모드 (이 브라우저에만 저장)</span>
+  <span class="sp"></span>
+  <button class="vbtn on" id="vTeacher">교사 화면</button>
+  <button class="vbtn" id="vAdmin">관리자 모드</button>
+</header>
+<main id="app"><div class="loading">불러오는 중…</div></main>
+<div class="modal" id="modal"><div class="box" id="modalBox"></div></div>
+<div id="toast"></div>
+<div id="printRoot"></div>
+
+<script src="config.js"></script>
+<script src="jszip.min.js"></script>
+<script src="template.js"></script>
+<script src="defaults.js"></script>
+<script src="core.js"></script>
+<script src="api.js"></script>
+<script src="doc.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
