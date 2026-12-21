@@ -11,12 +11,14 @@ function coreHandle(req, st) {
     Object.keys(subs).forEach(k => { out[k] = { status: subs[k].status, updatedAt: subs[k].updatedAt }; });
     return out;
   };
-  const pwSet = () => { const o = {}; Object.keys(st.allPw()).forEach(g => o[g] = true); return o; };
-  const checkPw = (g, pw) => {
-    const h = st.getPw(g);
-    need(h, '비밀번호가 설정되지 않았습니다. 교과를 다시 선택해 주세요.');
-    need(h === st.hash(g + '|' + pw), '비밀번호가 올바르지 않습니다.');
+  // 비밀번호는 '협의록ID|교과' 단위로 따로 저장
+  const pwSet = () => { const o = {}; Object.keys(st.allPw()).forEach(k => { if (k.indexOf('|') > 0) o[k] = true; }); return o; };
+  const checkPw = (k, pw) => {
+    const h = st.getPw(k);
+    need(h, '비밀번호가 설정되지 않았습니다. 처음 화면에서 다시 시작해 주세요.');
+    need(h === st.hash(k + '|' + pw), '비밀번호가 올바르지 않습니다.');
   };
+  const delPwWhere = fn => Object.keys(st.allPw()).forEach(k => { if (fn(k)) st.delPw(k); });
 
   switch (a) {
     case 'public': {
@@ -28,11 +30,13 @@ function coreHandle(req, st) {
       need(m && m.status !== 'ready', '열려 있지 않은 협의록입니다.');
       const g = String(req.group || ''), pw = String(req.pw || '');
       let created = false;
-      if (!st.getPw(g)) {
+      const pk = key(m.id, g);
+      if (!st.getPw(pk)) {
+        need(m.status === 'open', '마감된 협의록입니다.');
         need(pw.length >= 4, '비밀번호는 4자리 이상으로 정해 주세요.');
-        st.lock(() => { if (!st.getPw(g)) { st.setPw(g, st.hash(g + '|' + pw)); created = true; st.log([now, '', g, '비밀번호 설정', '교사']); } });
+        st.lock(() => { if (!st.getPw(pk)) { st.setPw(pk, st.hash(pk + '|' + pw)); created = true; st.log([now, m.id, g, '비밀번호 설정', '교사']); } });
       }
-      checkPw(g, pw);
+      checkPw(pk, pw);
       // 처음 들어오면 '작성 중'으로 표시
       if (m.status === 'open' && !st.getSub(key(m.id, g))) {
         st.lock(() => { if (!st.getSub(key(m.id, g))) { st.setSub(key(m.id, g), { meetingId: m.id, group: g, status: 'temp', updatedAt: now, by: '교사', data: {} }); st.log([now, m.id, g, '작성 시작', '교사']); } });
@@ -45,7 +49,7 @@ function coreHandle(req, st) {
       need(m, '협의록을 찾을 수 없습니다.');
       need(m.status === 'open', '마감되었거나 열려 있지 않은 협의록입니다. 저장할 수 없습니다.');
       const g = String(req.group || '');
-      checkPw(g, String(req.pw || ''));
+      checkPw(key(m.id, g), String(req.pw || ''));
       const status = req.submit ? 'submitted' : 'temp';
       st.lock(() => {
         st.setSub(key(m.id, g), { meetingId: m.id, group: g, status, updatedAt: now, by: '교사', data: req.data || {} });
@@ -97,7 +101,8 @@ function coreHandle(req, st) {
           if (clear) st.delSub(k);
           else if (s.status === 'submitted') st.setSub(k, { meetingId: s.meetingId, group: s.group, status: 'temp', updatedAt: now, by: '관리자', data: s.data || {} });
         });
-        st.log([now, mid, '(전체)', clear ? '협의록 전체 초기화(미작성)' : '제출 전체 해제(작성 중)', '관리자']);
+        if (clear) delPwWhere(k => k.split('|')[0] === mid);
+        st.log([now, mid, '(전체)', clear ? '협의록 전체 초기화(미작성·비밀번호)' : '제출 전체 해제(작성 중)', '관리자']);
       });
       return { ok: true };
     }
@@ -108,13 +113,13 @@ function coreHandle(req, st) {
     }
     case 'adminResetPw': {
       admin();
-      st.lock(() => { st.delPw(req.group); st.log([now, '', req.group, '비밀번호 초기화', '관리자']); });
+      st.lock(() => { st.delPw(key(req.meetingId, req.group)); st.log([now, req.meetingId, req.group, '비밀번호 초기화', '관리자']); });
       return { ok: true };
     }
     case 'adminResetGroup': {
       admin();
       st.lock(() => {
-        st.delPw(req.group);
+        delPwWhere(k => k === req.group || k.split('|')[1] === req.group);
         const subs = st.getSubs();
         Object.keys(subs).forEach(k => { if (subs[k].group === req.group) st.delSub(k); });
         st.log([now, '', req.group, '전체 초기화(비밀번호·입력 내용)', '관리자']);

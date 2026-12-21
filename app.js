@@ -45,7 +45,9 @@ function render() { if (S.view === 'teacher') renderTeacher(); else renderAdmin(
 // ---------------- 교사 화면 ----------------
 // 1단계(시작 화면): 협의록 → 교과 → 작성자 → 비밀번호  ▶  2단계: 협의록 작성 화면
 const LS = { get: k => { try { return localStorage.getItem('kyogwa-' + k) || ''; } catch (e) { return ''; } }, set: (k, v) => { try { localStorage.setItem('kyogwa-' + k, v); } catch (e) {} } };
-S.entry = { group: LS.get('group'), writer: LS.get('writer') };
+S.entry = { group: LS.get('group'), writer: '' };
+// 작성자는 협의록·교과마다 따로 기억 (이 컴퓨터에서 마지막으로 쓴 이름)
+function entryWriter() { return (S.selM && S.entry.group) ? LS.get('writer|' + S.selM + '|' + S.entry.group) : ''; }
 function renderTeacher() {
   if (S.cur && !S.cur.admin) return renderTeacherEditor();
   const app = $('#app'), P = S.pub;
@@ -55,8 +57,9 @@ function renderTeacher() {
   if (!S.selM) { const o = ms.filter(m => m.status === 'open'); if (o.length === 1) S.selM = o[0].id; }
   const m = ms.find(x => x.id === S.selM);
   const groups = P.settings.groups.map(g => g.name);
+  if (!S.entry.writerInit) { S.entry.writerInit = true; S.entry.writer = entryWriter(); }
   if (S.entry.group && !groups.includes(S.entry.group)) S.entry.group = '';
-  const g = S.entry.group, pwSet = !!(g && P.pwSet[g]);
+  const g = S.entry.group, pwSet = !!(g && m && P.pwSet[m.id + '|' + g]);
   const stepCls = ok => ok ? 'step done' : 'step';
   let h = `<div class="entry">
    <div class="card"><h3>교과협의록 작성 시작</h3><div class="hint">아래 4단계를 차례로 입력하면 협의록 작성 화면으로 넘어갑니다.</div></div>
@@ -76,19 +79,20 @@ function renderTeacher() {
    <div class="card ${stepCls(!!S.entry.writer.trim())}"><h3><span class="sn">3</span>작성자</h3>
      <div style="max-width:320px"><input id="enWriter" value="${esc(S.entry.writer)}" placeholder="작성자 이름" oninput="S.entry.writer=this.value;stepMark(this,!!this.value.trim())"></div>
      <div class="hint" style="margin-top:6px">협의록 맨 아래 비고란의 '작성자'에 자동으로 들어갑니다.</div></div>
-   <div class="card step"><h3><span class="sn">4</span>${!g ? '비밀번호' : pwSet ? '비밀번호 입력' : '비밀번호 설정'}</h3>`;
-  if (!g) h += `<div class="hint">교과를 먼저 선택하세요.</div>`;
+   <div class="card step"><h3><span class="sn">4</span>${!g || !m ? '비밀번호' : pwSet ? '비밀번호 입력' : '비밀번호 설정'}</h3>`;
+  if (!m) h += `<div class="hint">협의록을 먼저 선택하세요.</div>`;
+  else if (!g) h += `<div class="hint">교과를 먼저 선택하세요.</div>`;
   else if (pwSet) h += `<div style="max-width:320px"><input type="password" id="enPw" placeholder="${esc(g)} 비밀번호" onkeydown="if(event.key==='Enter')startWrite()"></div>
-     <div class="hint" style="margin-top:6px">[${esc(g)}] 교과에 이미 설정된 비밀번호를 입력하세요. 제출한 뒤에도 마감 전까지 이 비밀번호로 들어와 수정할 수 있습니다. 잊었다면 관리자에게 초기화를 요청하세요.</div>`;
+     <div class="hint" style="margin-top:6px">이 협의록의 [${esc(g)}] 비밀번호를 입력하세요(협의록마다 비밀번호가 따로 있습니다). 제출한 뒤에도 마감 전까지 이 비밀번호로 들어와 수정할 수 있습니다. 잊었다면 관리자에게 초기화를 요청하세요.</div>`;
   else h += `<div class="g2" style="max-width:500px"><input type="password" id="enPw" placeholder="새 비밀번호 (4자리 이상)"><input type="password" id="enPw2" placeholder="비밀번호 확인" onkeydown="if(event.key==='Enter')startWrite()"></div>
-     <div class="hint" style="margin-top:6px">[${esc(g)}] 교과를 처음 작성합니다. 교과 선생님들이 함께 쓸 비밀번호를 정해 주세요(협의록 ①·② 공통). 다른 컴퓨터에서도 이 비밀번호로 이어서 작성합니다.</div>`;
+     <div class="hint" style="margin-top:6px">이 협의록의 [${esc(g)}]를 처음 작성합니다. 이 협의록에만 쓰는 비밀번호를 정해 주세요(다른 협의록과 따로 설정). 다른 컴퓨터에서도 이 비밀번호로 이어서 작성하고, 제출 뒤에도 마감 전까지 수정할 수 있습니다.</div>`;
   h += `</div>
    <div class="row" style="justify-content:center;margin:6px 0 30px"><button class="btn p big" onclick="startWrite()">협의록 작성하기 ▶</button></div></div>`;
   app.innerHTML = h;
 }
 function stepMark(el, ok) { const c = el.closest('.step'); if (c) c.classList.toggle('done', ok); }
-function pickMeeting(id) { const w = $('#enWriter'); if (w) S.entry.writer = w.value; S.selM = id; renderTeacher(); }
-function pickGroup(name) { S.entry.writer = ($('#enWriter') || {}).value ?? S.entry.writer; S.entry.group = name; renderTeacher(); setTimeout(() => { const i = $('#enPw'); if (i) i.focus(); }, 30); }
+function pickMeeting(id) { if (S.selM === id) return; S.selM = id; S.entry.writer = entryWriter(); renderTeacher(); }
+function pickGroup(name) { S.entry.group = name; S.entry.writer = entryWriter(); renderTeacher(); setTimeout(() => { const i = $('#enPw'); if (i) i.focus(); }, 30); }
 function startWrite() {
   const m = (S.pub.meetings || []).find(x => x.id === S.selM && x.status === 'open');
   const g = S.entry.group, writer = (($('#enWriter') || {}).value || '').trim();
@@ -100,8 +104,8 @@ function startWrite() {
   if (pw2El && pw2El.value.trim() !== pw) { pw2El.focus(); return toast('비밀번호 확인이 일치하지 않습니다.', true); }
   run(async () => {
     const r = await API.call('open', { meetingId: m.id, group: g, pw });
-    if (r.created) { S.pub.pwSet[g] = true; toast('비밀번호가 설정되었습니다.'); }
-    S.entry.writer = writer; LS.set('writer', writer); LS.set('group', g);
+    if (r.created) { S.pub.pwSet[m.id + '|' + g] = true; toast('이 협의록의 비밀번호가 설정되었습니다.'); }
+    S.entry.writer = writer; LS.set('writer|' + m.id + '|' + g, writer); LS.set('group', g);
     const data = normalize(m, g, r.sub, S.pub.settings);
     const changedWriter = data.writer !== writer;
     data.writer = writer;
@@ -588,13 +592,14 @@ function aStatus() {
        if (st === 'submitted') btns += `<button class="btn s" title="내용은 그대로 두고 '작성 중'으로 되돌립니다" onclick="adminSetStatus('${m.id}','${esc(g)}','temp')">제출 해제</button>`;
        if (st === 'temp' && s.data && Object.keys(s.data).length) btns += `<button class="btn s g" title="현재 내용으로 '제출 완료' 처리" onclick="adminSetStatus('${m.id}','${esc(g)}','submitted')">제출 처리</button>`;
        if (s) btns += `<button class="btn s r" title="입력 내용을 지우고 '미작성'으로 되돌립니다" onclick="adminDelSub('${m.id}','${esc(g)}')">초기화</button>`;
+       const pw = S.admin.pwSet[m.id + '|' + g];
        return `<td style="text-align:center"><span class="badge ${ST_CLS[st]}">${ST_LABEL[st]}</span>${s ? `<div class="hint">${esc(s.updatedAt)}${s.by === '관리자' ? ' (관리자)' : ''}</div>` : ''}
-         <div class="row" style="gap:3px;justify-content:center;margin-top:4px">${btns}</div></td>`;
+         <div class="row" style="gap:3px;justify-content:center;margin-top:4px">${btns}</div>
+         <div class="hint" style="margin-top:4px">${pw ? `🔒 비밀번호 설정됨 <button class="btn s" onclick="adminResetPw('${m.id}','${esc(g)}')">비밀번호 초기화</button>` : '비밀번호 미설정'}</div></td>`;
      }).join('')}</tr>`; }).join('')}</table></div>
    <div class="hint" style="margin-top:6px">제출 해제: 내용은 그대로, '작성 중'으로 되돌려 교사가 다시 제출하게 합니다. · 초기화: 입력 내용을 지우고 '미작성'으로 되돌립니다(되돌릴 수 없음).</div></div>
-   <div class="card"><h3>교과 비밀번호</h3><table class="ed"><tr>${gs.map(g => `<th>${esc(g)}</th>`).join('')}</tr>
-   <tr>${gs.map(g => `<td style="text-align:center">${S.admin.pwSet[g] ? '설정됨' : '<span class="hint">미설정</span>'}<div style="margin-top:4px"><button class="btn s" onclick="adminResetPw('${esc(g)}')">비밀번호 초기화</button></div><div style="margin-top:4px"><button class="btn s r" onclick="adminResetGroup('${esc(g)}')">교과 전체 초기화</button></div></td>`).join('')}</tr></table>
-   <div class="hint" style="margin-top:6px">비밀번호 초기화: 입력 내용은 그대로, 다음 접속 때 새 비밀번호를 정합니다. · 교과 전체 초기화: 비밀번호와 그 교과의 모든 협의록 입력 내용을 지웁니다.</div></div>
+   <div class="card"><h3>교과 전체 초기화</h3><div class="row">${gs.map(g => `<button class="btn s r" onclick="adminResetGroup('${esc(g)}')">${esc(g)}</button>`).join('')}</div>
+   <div class="hint" style="margin-top:6px">비밀번호 초기화(위 표): 입력 내용은 그대로 두고, 그 협의록의 해당 교과가 다음에 들어올 때 새 비밀번호를 정합니다. · 교과 전체 초기화: 그 교과의 모든 협의록 입력 내용과 비밀번호를 지웁니다.</div></div>
    <div id="aEditorHost"></div>`;
   $('#aBody').innerHTML = h;
   if (S.cur && S.cur.admin) { renderEditor($('#aEditorHost')); }
@@ -612,7 +617,7 @@ function adminSetStatus(mid, g, status) {
 function adminResetMeeting(mid, mode) {
   const m = S.admin.meetings.find(x => x.id === mid);
   const msg = mode === 'unsubmit' ? `'${m.file}'의 모든 교과 제출을 해제하고 '작성 중'으로 되돌릴까요? (내용은 그대로)`
-    : `'${m.file}'의 모든 교과 입력 내용을 지우고 '미작성'으로 되돌릴까요?\n되돌릴 수 없습니다.`;
+    : `'${m.file}'의 모든 교과 입력 내용과 비밀번호를 지우고 '미작성'으로 되돌릴까요?\n되돌릴 수 없습니다.`;
   if (!confirm(msg)) return;
   if (mode === 'clear' && prompt("확인을 위해 '초기화'라고 입력하세요.") !== '초기화') return toast('취소했습니다.');
   run(async () => {
@@ -641,9 +646,10 @@ function adminDelSub(mid, g) {
   if (!confirm(`[${g}] 입력 내용을 지우고 '미작성'으로 되돌릴까요? 되돌릴 수 없습니다.`)) return;
   run(async () => { await aCall('adminDeleteSub', { meetingId: mid, group: g }); delete S.admin.subs[mid + '|' + g]; if (S.cur && S.cur.group === g && S.cur.meeting.id === mid) S.cur = null; aStatus(); toast('삭제했습니다.'); });
 }
-function adminResetPw(g) {
-  if (!confirm(`[${g}] 비밀번호를 초기화할까요?`)) return;
-  run(async () => { await aCall('adminResetPw', { group: g }); delete S.admin.pwSet[g]; aStatus(); toast('초기화했습니다.'); });
+function adminResetPw(mid, g) {
+  const m = S.admin.meetings.find(x => x.id === mid);
+  if (!confirm(`'${m.file}' [${g}] 비밀번호를 초기화할까요? (입력 내용은 그대로)`)) return;
+  run(async () => { await aCall('adminResetPw', { meetingId: mid, group: g }); delete S.admin.pwSet[mid + '|' + g]; aStatus(); toast('비밀번호를 초기화했습니다.'); });
 }
 function adminResetGroup(g) {
   if (!confirm(`[${g}] 비밀번호와 모든 협의록 입력 내용을 지울까요? 되돌릴 수 없습니다.`)) return;
